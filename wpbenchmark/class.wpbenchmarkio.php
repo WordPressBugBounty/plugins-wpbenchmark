@@ -19,6 +19,9 @@ class wpbenchmarkio {
 	var $maximum_execution_time = 20;
 	var $max_time_reached_return_code = false;
 
+	// Diagnostic-only CPU availability benchmark; never used for scoring.
+	var $cpu_availability_result = array();
+
 	function __construct() {}
 
 	function request_new($m=array()) {
@@ -118,7 +121,22 @@ class wpbenchmarkio {
 
 			$function_name = $bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["function"];
 
-			if ($skip_next) {
+			if ($function_name === "test_cpu_availability") {
+				// A fixed-duration diagnostic must not enter average_times or scoring.
+				if ($skip_next) {
+					$this->cpu_availability_result = array(
+						"status"=>"skipped",
+						"reason"=>"Benchmark request failed or was skipped"
+					);
+				} else {
+					$this->test_cpu_availability();
+				}
+
+				$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["cpu_availability_result"] = $this->cpu_availability_result;
+				$time_spent = isset($this->cpu_availability_result["duration_seconds"])
+					? round($this->cpu_availability_result["duration_seconds"] * 1000, 2)
+					: 0;
+			} else if ($skip_next) {
 				// skipping this failed test
 				$time_spent = -1;
 
@@ -164,7 +182,14 @@ class wpbenchmarkio {
 			$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["is_complete"]=true;
 			$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["measured_time"]=$time_spent;
 			# $bench["executed_description"]=$bench["steps"][$step_to_run_key]["name"] . ": ".$bench["steps"][$step_to_run_key]["measured_time"]."ms";
-			$bench["executed_description"]=$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["name"] . ": ".$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["measured_time"]."ms";
+			if ($function_name === "test_cpu_availability") {
+				$bench["executed_description"] = "CPU availability: " .
+					($this->cpu_availability_result["status"] === "ok"
+						? number_format($this->cpu_availability_result["cpu_availability_pct"], 1) . "%"
+						: "N/A (" . esc_html($this->cpu_availability_result["status"]) . ")");
+			} else {
+				$bench["executed_description"]=$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["name"] . ": ".$bench["steps"][$step_group_to_run]["run_tests"][$step_to_run_key]["measured_time"]."ms";
+			}
 
 		}
 
@@ -207,6 +232,14 @@ class wpbenchmarkio {
 			"run_lite_tests"=>$bench["run_lite_tests"],
 			"skip_object_cache_tests"=>$bench["skip_object_cache_tests"]
 		);
+
+		// Send diagnostics as a separate versioned JSON field, not inside results.
+		// Older in-progress benchmarks do not have this group.
+		$cpu_availability = $this->get_cpu_availability_report($bench);
+		if ($cpu_availability !== null) {
+			$bench["cpu_availability"] = $cpu_availability;
+			$our_results["cpu_availability"] = json_encode($cpu_availability);
+		}
 
 		$global_averages = $this->talk($our_results);
 
@@ -308,6 +341,9 @@ class wpbenchmarkio {
 			}
 
 
+			if ($cpu_availability !== null)
+				$dsc .= $this->render_cpu_availability_results($cpu_availability);
+
 			#$total_score = round(($host_score/$score_elements)*10)/10;
 			$total_score = $global_averages["my_score"]["total"];
 			#$dsc .= "<tr><td colspan=2 class='total-score'></td></tr>";
@@ -381,6 +417,9 @@ class wpbenchmarkio {
 		} else {
 			$bench["global_averages"] = array();
 			$bench["executed_description"].="<span style='color:red;'>Failed to load global averages!</span>";
+			if ($cpu_availability !== null)
+				$bench["executed_description"] .= "<div class='wpio-result-container'>" .
+					$this->render_cpu_availability_results($cpu_availability) . "</div>";
 		}
 
 		return($bench);
@@ -424,7 +463,7 @@ class wpbenchmarkio {
 		$functions_to_run[] = array("type"=>"database", "function"=>"test_db_insert", "name"=>"Importing large amount of data to database", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/database-data-import/", "test_ratio"=>2);
 		$functions_to_run[] = array("type"=>"database", "function"=>"test_db_simple", "name"=>"Simple queries on single table", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/accessing-database-data/", "test_ratio"=>3);
 		$functions_to_run[] = array("type"=>"database", "function"=>"test_db_joins", "name"=>"Complex database queries on multiple tables", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/complex-database-queries/", "test_ratio"=>4);
-		$functions_to_run[] = array("type"=>"database", "function"=>"test_temp_disk_tables", "name"=>"Temporary disk based tables", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/temp-disk-tables/", "test_ratio"=>3, "prepare_function"=>"fill_temp_disk_tables");
+		$functions_to_run[] = array("type"=>"database", "function"=>"test_temp_disk_tables", "name"=>"Temporary disk based tables", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/temp-disk-tables/", "test_ratio"=>3, "prepare_function"=>"fill_temp_disk_tables", "cleanup_function"=>"clean_temp_disk_tables");
 
 		# prepare_function=must_have_persistent_cache
 		$functions_to_run[] = array("type"=>"object_cache", "function"=>"test_has_persistent_oc", "name"=>"Persistent object cache enabled", "description"=>"", "is_complete"=>false, "measured_time"=>0, "result_dsc"=>"Not run", "url"=>"/wordpress-test/has-persistent-object-cache/", "test_ratio"=>1, "prepare_function"=>"");
@@ -510,6 +549,26 @@ class wpbenchmarkio {
 
 		}
 
+		// Keep this independent of get_function_defs() and average_times:
+		// the collector's existing score calculation sees exactly the same tests.
+		// Always run five diagnostic requests, even in lite mode.
+		$function_types["cpu_availability"] = array(
+			"name"=>"CPU availability",
+			"progress"=>0,
+			"run_tests"=>array()
+		);
+
+		for ($i=0; $i<5; $i++) {
+			$function_types["cpu_availability"]["run_tests"][] = array(
+				"function"=>"test_cpu_availability",
+				"name"=>"CPU availability (run " . ($i+1) . ")",
+				"description"=>"20-second CPU availability diagnostic (not scored)",
+				"is_complete"=>false,
+				"measured_time"=>0,
+				"result_dsc"=>"Not run"
+			);
+		}
+
 		$this->clean_tmp_folder();
 
 
@@ -567,6 +626,238 @@ class wpbenchmarkio {
 	}
 
 
+
+
+	/**
+	 * Cumulative process CPU time in seconds, or null if unavailable.
+	 * Use differences of two readings, not the cumulative process total.
+	 */
+	function cpu_availability_usage_seconds() {
+		if (!$this->php_env_function_allowed("getrusage"))
+			return null;
+
+		$r = @getrusage();
+		if (!is_array($r) ||
+			!isset($r["ru_utime.tv_sec"], $r["ru_utime.tv_usec"],
+				$r["ru_stime.tv_sec"], $r["ru_stime.tv_usec"]))
+			return null;
+
+		return (float)$r["ru_utime.tv_sec"] + $r["ru_utime.tv_usec"]/1000000
+			+ (float)$r["ru_stime.tv_sec"] + $r["ru_stime.tv_usec"]/1000000;
+	}
+
+
+	/**
+	 * Run a single 20-second, single-threaded CPU workload.
+	 * Return success/failure as other tests do; keep the measurements separately.
+	 */
+	function test_cpu_availability() {
+		$duration = 20;
+		$this->cpu_availability_result = array("status"=>"unsupported");
+
+		if (!$this->php_env_function_allowed("hash") ||
+			$this->cpu_availability_usage_seconds() === null) {
+			$this->cpu_availability_result["reason"] = "CPU timing or SHA-256 unavailable";
+			return false;
+		}
+
+		// Do not change the host's limits; leave headroom for the AJAX response.
+		$limit = (int)ini_get("max_execution_time");
+		$request_elapsed = isset($_SERVER["REQUEST_TIME_FLOAT"])
+			? max(0, microtime(true) - (float)$_SERVER["REQUEST_TIME_FLOAT"])
+			: 0;
+
+		if ($limit > 0 && $limit - $request_elapsed <= $duration + 2) {
+			$this->cpu_availability_result = array(
+				"status"=>"insufficient_time_limit",
+				"reason"=>"PHP execution time limit leaves insufficient headroom for a 20-second test"
+			);
+			return false;
+		}
+
+		// hrtime is monotonic when available (PHP 7.3+).
+		// Use microtime on older PHP versions.
+		$monotonic = $this->php_env_function_allowed("hrtime") && hrtime(true) !== false;
+		$clock = $monotonic
+			? function() { return hrtime(true) / 1000000000; }
+			: function() { return microtime(true); };
+
+		$samples = array();
+		$total_operations = 0;
+		$data = "wpbenchmark-cpu-availability-v1";
+		$cpu_start = $this->cpu_availability_usage_seconds();
+		if ($cpu_start === null) {
+			$this->cpu_availability_result["reason"] = "CPU timing unavailable";
+			return false;
+		}
+		$start = $clock();
+		$deadline = $start + $duration;
+
+		while ($clock() < $deadline) {
+			$interval_start = $clock();
+			$interval_end = min($interval_start + 1, $deadline);
+			$interval_cpu_start = $this->cpu_availability_usage_seconds();
+			$operations = 0;
+
+			do {
+				// Short batches limit deadline overshoot on throttled hosts.
+				for ($i=0; $i<1000; $i++)
+					$data = hash("sha256", $data, true);
+				$operations += 1000;
+			} while ($clock() < $interval_end);
+
+			$interval_elapsed = $clock() - $interval_start;
+			$interval_cpu_end = $this->cpu_availability_usage_seconds();
+			$total_operations += $operations;
+
+			if ($interval_elapsed > 0) {
+				$interval_availability = null;
+				if ($interval_cpu_start !== null && $interval_cpu_end !== null
+					&& $interval_cpu_end >= $interval_cpu_start)
+					$interval_availability = round(100 * ($interval_cpu_end - $interval_cpu_start) / $interval_elapsed, 2);
+
+				$samples[] = array(
+					"elapsed_seconds"=>round($interval_elapsed, 4),
+					"operations"=>$operations,
+					"operations_per_second"=>round($operations / $interval_elapsed),
+					"cpu_availability_pct"=>$interval_availability
+				);
+			}
+		}
+
+		$elapsed = $clock() - $start;
+		$cpu_end = $this->cpu_availability_usage_seconds();
+
+		if ($elapsed <= 0 || $cpu_end === null || $cpu_end <= $cpu_start) {
+			$this->cpu_availability_result = array(
+				"status"=>"failed",
+				"reason"=>"Invalid CPU timing measurement"
+			);
+			return false;
+		}
+
+		$cpu_seconds = $cpu_end - $cpu_start;
+
+		// Compare the first/last five approximately one-second intervals.
+		// Partial final intervals are kept in telemetry but not used here.
+		$rates = array();
+		foreach ($samples as $sample) {
+			if ($sample["elapsed_seconds"] >= 0.75)
+				$rates[] = $sample["operations_per_second"];
+		}
+		$initial = null;
+		$sustained = null;
+		$retained = null;
+		if (count($rates) >= 10) {
+			$initial = array_sum(array_slice($rates, 0, 5)) / 5;
+			$sustained = array_sum(array_slice($rates, -5)) / 5;
+			if ($initial > 0)
+				$retained = round(100 * $sustained / $initial, 2);
+		}
+
+		$this->cpu_availability_result = array(
+			"status"=>"ok",
+			"duration_seconds"=>round($elapsed, 4),
+			"cpu_time_seconds"=>round($cpu_seconds, 4),
+			"cpu_availability_pct"=>round(100 * $cpu_seconds / $elapsed, 2),
+			"total_operations"=>$total_operations,
+			"operations_per_second"=>round($total_operations / $elapsed),
+			"initial_operations_per_second"=>$initial,
+			"sustained_operations_per_second"=>$sustained,
+			"performance_retained_pct"=>$retained,
+			"clock"=>$monotonic ? "hrtime" : "microtime",
+			"samples"=>$samples
+		);
+
+		return true;
+	}
+
+
+	/**
+	 * Build versioned, unscored telemetry from the persisted steps.
+	 */
+	function get_cpu_availability_report($bench) {
+		if (!isset($bench["steps"]["cpu_availability"]["run_tests"]))
+			return null;
+
+		$runs = array();
+		$valid = array();
+		foreach ($bench["steps"]["cpu_availability"]["run_tests"] as $step) {
+			$run = isset($step["cpu_availability_result"])
+				? $step["cpu_availability_result"]
+				: array("status"=>"not_run");
+			$run["run"] = count($runs) + 1;
+			$runs[] = $run;
+			if ($run["status"] === "ok" && isset($run["cpu_availability_pct"]))
+				$valid[] = $run["cpu_availability_pct"];
+		}
+
+		return array(
+			"version"=>1,
+			"workload"=>"sha256_chain",
+			"target_duration_seconds"=>20,
+			"valid_runs"=>count($valid),
+			"average_cpu_availability_pct"=>count($valid) ? round(array_sum($valid) / count($valid), 2) : null,
+			"minimum_cpu_availability_pct"=>count($valid) ? min($valid) : null,
+			"runs"=>$runs
+		);
+	}
+
+
+	/**
+	 * Diagnostic result rows use the existing WordPress result-table styling.
+	 * Neutral percentages are intentionally not presented as scores.
+	 */
+	function render_cpu_availability_results($report) {
+		$html = "<div class='wpio-flex-row wpio-fntype-row'>" .
+			"<div class='wpio-flex-col wpio-type-col'>CPU availability</div>" .
+			"<div class='wpio-flex-col'>" .
+			"<div class='wpio-flex-row'>" .
+			"<div class='wpio-flex-col'>&nbsp;</div>" .
+			"<div class='wpio-text-black' style='min-width:64px;text-align:right'><small>M ops/s</small></div>" .
+			"<div class='wpio-text-black' style='min-width:76px;text-align:right'><small>Availability</small></div></div>";
+
+		$ops_total = 0.0;
+		$ops_count = 0;
+
+		foreach ($report["runs"] as $run) {
+			$valid = $run["status"] === "ok" && isset($run["cpu_availability_pct"]);
+			$value = $valid ? number_format($run["cpu_availability_pct"], 1) . "%" : "N/A";
+			$reason = !$valid && isset($run["reason"]) ? $run["reason"] : "";
+
+			$operations = "N/A";
+			if ($valid && isset($run["operations_per_second"]) && is_numeric($run["operations_per_second"])) {
+				$rate = (float)$run["operations_per_second"];
+				if (is_finite($rate) && $rate >= 0) {
+					$operations = number_format($rate / 1000000, 2, ".", "");
+					$ops_total += $rate;
+					$ops_count++;
+				}
+			}
+
+			$html .= "<div class='wpio-flex-row'>" .
+				"<div class='wpio-flex-col wpio-text-black'>Run " . (int)$run["run"] . "</div>" .
+				"<div class='wpio-text-black' style='min-width:64px;text-align:right'>" . esc_html($operations) . "</div>" .
+				"<div class='wpio-text-black' style='min-width:76px;text-align:right' title='" . esc_attr($reason) . "'>" .
+				esc_html($value) . "</div></div>";
+		}
+
+		$average = $report["average_cpu_availability_pct"] !== null
+			? number_format($report["average_cpu_availability_pct"], 1) . "%" : "N/A";
+		$average_operations = $ops_count > 0
+			? number_format(($ops_total / $ops_count) / 1000000, 2, ".", "") : "N/A";
+		$html .= "<div class='wpio-flex-row'>" .
+			"<div class='wpio-flex-col wpio-text-black'><strong>Average</strong></div>" .
+			"<div class='wpio-text-black' style='min-width:64px;text-align:right'><strong>" .
+			esc_html($average_operations) . "</strong></div>" .
+			"<div class='wpio-text-black' style='min-width:76px;text-align:right'><strong>" .
+			esc_html($average) . "</strong></div></div>" .
+			"<div class='wpio-text-black'><small>" . (int)$report["valid_runs"] . "/" . count($report["runs"]) .
+			" valid runs; diagnostic only, not included in the score.</small></div>" .
+			"</div></div>";
+
+		return $html;
+	}
 
 
 	function test_cpu_md5() {
@@ -2282,6 +2573,17 @@ LIMIT 10;";
 		}
 
 
+
+		return true;
+	}
+
+	function clean_temp_disk_tables() {
+		global $wpdb;
+		$this->init_dbtable_names();
+
+		$wpdb->query("TRUNCATE TABLE ".$this->dbtables["join_a"].";");
+		$wpdb->query("TRUNCATE TABLE ".$this->dbtables["join_t"].";");
+		$wpdb->query("TRUNCATE TABLE ".$this->dbtables["join_i"].";");
 
 		return true;
 	}

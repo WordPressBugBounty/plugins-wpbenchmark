@@ -4,9 +4,9 @@ Plugin URI: https://wpbenchmark.io/
 Donate link: https://wpbenchmark.io/donate/
 Tags: benchmark, speed, hosting, performance, optimization
 Requires at least: 4.0
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 5.6
-Stable tag: 1.8.0
+Stable tag: 1.9.0
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -27,6 +27,7 @@ This plugin empowers you to thoroughly evaluate your WordPress hosting server's 
 *   **WordPress Core Function Tests:** Specifically tests WordPress operations like shortcode processing, hook execution, and transient handling
 *   **Comparative Analysis:** See how your hosting stacks up against others with similar configurations
 *   **Performance Scoring:** Get an objective rating that helps you understand your server's capabilities
+*   **CPU availability:** Helps to determine if your PHP process is being throttled and shows number of raw SHA256 operations, that can be performed.
 ## Easy to Use
 No technical expertise or additional software required! All tests run directly within WordPress, using your existing PHP installation. Simply install the plugin, click to run benchmarks, and get detailed results you can understand.
 ## Make Informed Decisions
@@ -57,6 +58,8 @@ Please use default Wordpress plugin installation method through Wordpress plugin
 3. Backward connectivity test results and timings
 
 == Changelog ==
+
+1.9.0  - Introducing CPU availability benchmark. This can help determine if your PHP process is being throttled during long execution or if CPU on server is being congested. One minor cleanup function fixed as well.
 
 1.8.0  - added server PHP setting check with suggestions for better performance. This does not affect benchmark scoring, but can help some of you with tuning your PHP.
 
