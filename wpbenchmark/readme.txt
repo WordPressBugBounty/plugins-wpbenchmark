@@ -6,7 +6,7 @@ Tags: benchmark, speed, hosting, performance, optimization
 Requires at least: 4.0
 Tested up to: 7.2
 Requires PHP: 5.6
-Stable tag: 1.9.0
+Stable tag: 1.9.1
 License: GPLv3
 License URI: http://www.gnu.org/licenses/gpl-3.0.html
 
@@ -58,6 +58,8 @@ Please use default Wordpress plugin installation method through Wordpress plugin
 3. Backward connectivity test results and timings
 
 == Changelog ==
+
+1.9.1  - small visual adjustment
 
 1.9.0  - Introducing CPU availability benchmark. This can help determine if your PHP process is being throttled during long execution or if CPU on server is being congested. One minor cleanup function fixed as well.
 
